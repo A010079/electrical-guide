@@ -42,17 +42,15 @@ const rowHTML = l => `
   </a>`;
 
 const byDate = (a, b) => a.date < b.date ? 1 : -1;
-const files = n => n === 1 ? "ملف واحد" : n === 2 ? "ملفين" : n <= 10 ? ar(n) + " ملفات" : ar(n) + " ملف";
 
 /* ===== الرئيسية ===== */
 function renderHome() {
-  const counts = id => S.lessons.filter(l => l.grade === id).length;
-  document.getElementById("gradeList").innerHTML = S.grades.map(g => `
+    document.getElementById("gradeList").innerHTML = S.grades.map(g => `
     <a class="gcard" href="grade.html?g=${g.id}">
       <span class="gnum">${ar(S.grades.indexOf(g) + 1)}</span>
       <span>
         <span class="t">${esc(g.name)}</span>
-        <span class="m">${esc(g.note)} · ${files(counts(g.id))}</span>
+        <span class="m">${esc(g.note)}</span>
       </span>
       <span class="go">${IC.arrow}</span>
     </a>`).join("");
@@ -61,11 +59,12 @@ function renderHome() {
     <a class="tile s-${s.id}" href="search.html?s=${s.id}">
       <span class="ic">${IC[s.id]}</span>
       <span class="lb">${s.name}</span>
-      <span class="ct">${ar(S.lessons.filter(l => l.section === s.id).length)}</span>
     </a>`).join("");
 
-  document.getElementById("latest").innerHTML =
-    S.lessons.slice().sort(byDate).slice(0, 5).map(rowHTML).join("");
+  const latest = document.getElementById("latest");
+  if (latest) latest.innerHTML = S.lessons.length
+    ? S.lessons.slice().sort(byDate).slice(0, 5).map(rowHTML).join("")
+    : `<div class="empty">مفيش ملفات مضافة لسه.<br><b>أول المذكرات هتنزل هنا قريب إن شاء الله.</b></div>`;
 }
 
 /* ===== صفحة الصف ===== */
@@ -76,13 +75,13 @@ function renderGrade() {
   const active = qs.get("s") || "all";
   document.title = g.name + " — " + S.brand;
   document.getElementById("gtitle").textContent = g.name;
-  document.getElementById("gsub").textContent = g.note + " · " + files(list.length);
+  document.getElementById("gsub").textContent = g.note;
 
-  const chips = [{ id: "all", name: "الكل", n: list.length }]
-    .concat(S.sections.map(s => ({ id: s.id, name: s.name, n: list.filter(l => l.section === s.id).length })));
+  const chips = [{ id: "all", name: "الكل" }]
+    .concat(S.sections.map(s => ({ id: s.id, name: s.name })));
   document.getElementById("chips").innerHTML = chips.map(c => `
     <a class="chip ${c.id === active ? "on" : ""}" href="grade.html?g=${gid}${c.id === "all" ? "" : "&s=" + c.id}">
-      ${c.name}${c.id === "all" ? "" : " " + ar(c.n)}
+      ${c.name}
     </a>`).join("");
 
   const shown = active === "all" ? list : list.filter(l => l.section === active);
@@ -93,13 +92,17 @@ function renderGrade() {
       <div class="unit-h"><span class="u">${esc(u)}</span><span class="n">${ar(items.length)}</span><span class="rule"></span></div>
       <div class="rows">${items.map(rowHTML).join("")}</div>
     </section>`;
-  }).join("") || `<div class="empty">مفيش ملفات في القسم ده لسه.<br><b>قريب إن شاء الله.</b></div>`;
+  }).join("") || `<div class="empty">مفيش ملفات في الصف ده لسه.<br><b>هتتضاف قريب إن شاء الله.</b></div>`;
 }
 
 /* ===== صفحة الدرس ===== */
 function renderLesson() {
   const l = S.lessons.find(x => x.id === qs.get("id"));
-  if (!l) { document.getElementById("sheet").innerHTML = `<div class="empty">الدرس مش موجود.</div>`; return; }
+  if (!l) {
+    document.getElementById("sheet").innerHTML = `<div class="empty">الملف ده لسه مش متاح.<br><b>الملفات هتتضاف قريب إن شاء الله.</b></div>`;
+    const rel0 = document.getElementById("related"); if (rel0) rel0.parentElement.style.display = "none";
+    return;
+  }
   document.title = l.title + " — " + S.brand;
   document.getElementById("crumbs").innerHTML = `
     <a href="index.html">الرئيسية</a><span class="sep">/</span>
@@ -121,8 +124,10 @@ function renderLesson() {
       <div><dt>الصيغة</dt><dd>${TYPE[l.type] || "—"}</dd></div>
     </dl>
     <div class="actions">
-      <a class="btn btn-primary" href="${l.file}" download>${IC.download} تحميل الملف</a>
-      <a class="btn btn-ghost" href="${l.file}" target="_blank" rel="noopener">${IC.open} فتح في تاب جديد</a>
+      ${l.file
+        ? `<a class="btn btn-primary" href="${l.file}" download>${IC.download} تحميل الملف</a>
+           <a class="btn btn-ghost" href="${l.file}" target="_blank" rel="noopener">${IC.open} فتح في تاب جديد</a>`
+        : `<span class="btn btn-ghost" aria-disabled="true">الملف هيتضاف قريب</span>`}
     </div>
     <div class="credit"><span class="stamp">إعداد ${esc(S.teacher)}</span><span>— ${esc(S.brand)}</span></div>`;
 
@@ -158,9 +163,9 @@ function renderSearch() {
     return `<a class="chip ${c.id === sFilter ? "on" : ""}" href="search.html?${p.toString()}">${c.name}</a>`;
   }).join("");
 
-  document.getElementById("scount").textContent = q
-    ? ar(hits.length) + " نتيجة عن «" + q + "»"
-    : ar(hits.length) + " مادة في الموقع";
+  document.getElementById("scount").textContent = !S.lessons.length
+    ? "مفيش ملفات في الموقع لسه"
+    : q ? ar(hits.length) + " نتيجة عن «" + q + "»" : ar(hits.length) + " ملف في الموقع";
 
   const MAP = { "ا": "[اأإآ]", "ه": "[هة]", "ي": "[يى]", "و": "[وؤ]", "ى": "[ىي]" };
   const hl = t => {
@@ -172,7 +177,9 @@ function renderSearch() {
     });
     return out;
   };
-  document.getElementById("sres").innerHTML = hits.length ? hits.map(l => `
+  document.getElementById("sres").innerHTML = !S.lessons.length
+    ? `<div class="empty">مفيش ملفات في الموقع لسه.<br><b>هتتضاف قريب إن شاء الله.</b></div>`
+    : hits.length ? hits.map(l => `
     <a class="row" href="${lessonHref(l)}">
       <span class="ic">${IC[l.type] || IC.notes}</span>
       <span class="bd">
