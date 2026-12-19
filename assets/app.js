@@ -95,6 +95,18 @@ function renderGrade() {
   }).join("") || `<div class="empty">مفيش ملفات في الصف ده لسه.<br><b>هتتضاف قريب إن شاء الله.</b></div>`;
 }
 
+/* مشغل فيديو الوحدة: على صفحة الفيديو نفسه، وعلى صفحة ملف الوحدة */
+function playerHTML(l) {
+  const v = l.type === "mp4" ? l : S.lessons.find(x => x.type === "mp4" && x.grade === l.grade && x.unit === l.unit && x.file);
+  if (!v || !v.file) return "";
+  return `
+    <div class="vid">
+      <div class="vid-h">${IC.mp4}<span>فيديو شرح الوحدة</span>${v.duration ? `<span class="vid-t">${v.duration}</span>` : ""}</div>
+      <video controls preload="metadata" playsinline src="${v.file}"></video>
+      ${l.type === "mp4" ? "" : `<a class="vid-link" href="${lessonHref(v)}">صفحة الفيديو</a>`}
+    </div>`;
+}
+
 /* ===== صفحة الدرس ===== */
 function renderLesson() {
   const l = S.lessons.find(x => x.id === qs.get("id"));
@@ -125,10 +137,11 @@ function renderLesson() {
     </dl>
     <div class="actions">
       ${l.file
-        ? `<a class="btn btn-primary" href="${l.file}" download>${IC.download} تحميل الملف</a>
+        ? `<a class="btn btn-primary" href="${l.file}" download>${IC.download} ${l.type === "mp4" ? "تحميل الفيديو" : "تحميل الملف"}</a>
            <a class="btn btn-ghost" href="${l.file}" target="_blank" rel="noopener">${IC.open} فتح في تاب جديد</a>`
         : `<span class="btn btn-ghost" aria-disabled="true">الملف هيتضاف قريب</span>`}
     </div>
+    ${playerHTML(l)}
     <div class="credit"><span class="stamp">إعداد ${esc(S.teacher)}</span><span>— ${esc(S.brand)}</span></div>`;
 
   const rel = S.lessons.filter(x => x.id !== l.id && (x.unit === l.unit || x.section === l.section)).slice(0, 4);
