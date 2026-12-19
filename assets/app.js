@@ -6,6 +6,7 @@ const MONTHS = ["يناير","فبراير","مارس","أبريل","مايو","
 const fmtDate = iso => { const d = new Date(iso + "T00:00:00"); return ar(d.getDate()) + " " + MONTHS[d.getMonth()] + " " + ar(d.getFullYear()); };
 const qs = new URLSearchParams(location.search);
 const grade = id => S.grades.find(g => g.id === id) || { name: "" };
+const program = id => (S.programs || []).find(p => p.id === id) || { name: "" };
 const section = id => S.sections.find(s => s.id === id) || { name: "" };
 const TYPE = { pdf: "PDF", pptx: "بوربوينت", mp4: "فيديو", docx: "Word", xlsx: "Excel", zip: "ملف مضغوط" };
 const ext = l => l.pages ? ar(l.pages) + " صفحة" : l.slides ? ar(l.slides) + " سلايد" : l.duration ? l.duration : TYPE[l.type] || "";
@@ -70,29 +71,62 @@ function renderHome() {
 /* ===== صفحة الصف ===== */
 function renderGrade() {
   const gid = qs.get("g") || "g3";
+  const pid = qs.get("p") || "";
   const g = grade(gid);
-  const list = S.lessons.filter(l => l.grade === gid);
+  const pr = program(pid);
   const active = qs.get("s") || "all";
-  document.title = g.name + " — " + S.brand;
+  document.title = g.name + (pr.name ? " — " + pr.name : "") + " — " + S.brand;
   document.getElementById("gtitle").textContent = g.name;
-  document.getElementById("gsub").textContent = g.note;
+  document.getElementById("gsub").textContent = pr.name || g.note;
+
+  const chipsEl = document.getElementById("chips");
+  const unitsEl = document.getElementById("units");
+
+  /* من غير تخصص: نعرض التخصصات الأول */
+  if (!pid) {
+    chipsEl.innerHTML = "";
+    unitsEl.innerHTML = `
+      <section class="sect">
+        <div class="sect-head"><h2>اختار التخصص</h2></div>
+        <div class="grades">${(S.programs || []).map((p, i) => {
+          const n = S.lessons.filter(l => l.grade === gid && l.program === p.id).length;
+          return `<a class="gcard" href="grade.html?g=${gid}&p=${p.id}">
+            <span class="gnum">${ar(i + 1)}</span>
+            <span>
+              <span class="t">${esc(p.name)}</span>
+              <span class="m">${esc(p.note || "")}${p.note ? " · " : ""}${n ? ar(n) + " ملف" : "هيتضاف قريب"}</span>
+            </span>
+            <span class="go">${IC.arrow}</span>
+          </a>`;
+        }).join("")}</div>
+      </section>`;
+    return;
+  }
+
+  const list = S.lessons.filter(l => l.grade === gid && l.program === pid);
+
+  const tabs = `<div class="progtabs">` + (S.programs || []).map(p => {
+    const n = S.lessons.filter(l => l.grade === gid && l.program === p.id).length;
+    const href = `grade.html?g=${gid}&p=${p.id}` + (active !== "all" ? "&s=" + active : "");
+    return `<a class="pt${p.id === pid ? " on" : ""}" href="${href}">${esc(p.name)}${n ? "" : `<span class="soon">قريبًا</span>`}</a>`;
+  }).join("") + `<a class="pt all" href="grade.html?g=${gid}">كل التخصصات</a></div>`;
 
   const chips = [{ id: "all", name: "الكل" }]
     .concat(S.sections.map(s => ({ id: s.id, name: s.name })));
-  document.getElementById("chips").innerHTML = chips.map(c => `
-    <a class="chip ${c.id === active ? "on" : ""}" href="grade.html?g=${gid}${c.id === "all" ? "" : "&s=" + c.id}">
+  chipsEl.innerHTML = chips.map(c => `
+    <a class="chip ${c.id === active ? "on" : ""}" href="grade.html?g=${gid}&p=${pid}${c.id === "all" ? "" : "&s=" + c.id}">
       ${c.name}
     </a>`).join("");
 
   const shown = active === "all" ? list : list.filter(l => l.section === active);
   const units = [...new Set(shown.map(l => l.unit))];
-  document.getElementById("units").innerHTML = units.map(u => {
+  unitsEl.innerHTML = tabs + (units.map(u => {
     const items = shown.filter(l => l.unit === u).sort(byDate);
     return `<section class="unit">
       <div class="unit-h"><span class="u">${esc(u)}</span><span class="n">${ar(items.length)}</span><span class="rule"></span></div>
       <div class="rows">${items.map(rowHTML).join("")}</div>
     </section>`;
-  }).join("") || `<div class="empty">مفيش ملفات في الصف ده لسه.<br><b>هتتضاف قريب إن شاء الله.</b></div>`;
+  }).join("") || `<div class="empty">مفيش ملفات في التخصص ده لسه.<br><b>هتتضاف قريب إن شاء الله.</b></div>`);
 }
 
 /* مشغل فيديو الوحدة: على صفحة الفيديو نفسه، وعلى صفحة ملف الوحدة */
@@ -119,6 +153,7 @@ function renderLesson() {
   document.getElementById("crumbs").innerHTML = `
     <a href="index.html">الرئيسية</a><span class="sep">/</span>
     <a href="grade.html?g=${l.grade}">${esc(grade(l.grade).name)}</a><span class="sep">/</span>
+    <a href="grade.html?g=${l.grade}&p=${l.program}">${esc(program(l.program).name)}</a><span class="sep">/</span>
     <span>${esc(l.unit)}</span>`;
   document.getElementById("sheet").innerHTML = `
     <div class="tags">
@@ -156,12 +191,14 @@ function renderSearch() {
   const q = (qs.get("q") || "").trim();
   const sFilter = qs.get("s") || "all";
   const gFilter = qs.get("g") || "all";
+  const pFilter = qs.get("p") || "all";
   const box = document.getElementById("q");
   box.value = q;
 
   let hits = S.lessons.filter(l => {
     if (sFilter !== "all" && l.section !== sFilter) return false;
     if (gFilter !== "all" && l.grade !== gFilter) return false;
+    if (pFilter !== "all" && l.program !== pFilter) return false;
     if (!q) return true;
     const hay = norm([l.title, l.desc, l.unit, grade(l.grade).name, section(l.section).name, (l.tags || []).join(" ")].join(" "));
     return norm(q).split(/\s+/).every(w => hay.includes(w));
@@ -172,6 +209,7 @@ function renderSearch() {
     const p = new URLSearchParams();
     if (q) p.set("q", q);
     if (qs.get("g")) p.set("g", qs.get("g"));
+    if (qs.get("p")) p.set("p", qs.get("p"));
     if (c.id !== "all") p.set("s", c.id);
     return `<a class="chip ${c.id === sFilter ? "on" : ""}" href="search.html?${p.toString()}">${c.name}</a>`;
   }).join("");
@@ -198,7 +236,7 @@ function renderSearch() {
       <span class="bd">
         <span class="t">${hl(l.title)}</span>
         <span class="m"><span class="badge b-${l.section}">${section(l.section).name}</span>
-          <span>${esc(grade(l.grade).name)}</span><span class="dot"></span><span>${hl(l.unit)}</span><span class="dot"></span><span>${ext(l)}</span></span>
+          <span>${esc(grade(l.grade).name)}</span><span class="dot"></span><span>${esc(program(l.program).name)}</span><span class="dot"></span><span>${hl(l.unit)}</span><span class="dot"></span><span>${ext(l)}</span></span>
       </span>
     </a>`).join("")
     : `<div class="empty">مفيش نتيجة لـ «${esc(q)}».<br><b>جرّب كلمة أقصر</b> زي «إضاءة» أو «امتحان».</div>`;
