@@ -279,6 +279,15 @@ window.SITE = {
       file: "files/g1-mach-u3-solved.pdf"
     },
     {
+      id: "g1-mach-u3-video",
+      title: "الوحدة الثالثة — المكونات والدوائر الكهربية",
+      grade: "g1", program: "machines", unit: "الوحدة الثالثة — المكونات والدوائر الكهربية", section: "videos",
+      type: "mp4", duration: "١٥:٤٣", size: "١٤٫٢ ميجا", date: "2026-12-20",
+      desc: "شرح الوحدة الثالثة — المكونات والدوائر الكهربية، مع حل بنك الأسئلة.",
+      tags: ["فيديو شرح", "المكونات والدوائر الكهربية", "الوحدة الثالثة", "آلات كهربية"],
+      file: "files/g1-mach-u3-video.mp4"
+    },
+    {
       id: "g1-mach-u4-solved",
       title: "حل بنك أسئلة الوحدة الرابعة — المغناطيسية الكهربية",
       grade: "g1", program: "machines", unit: "الوحدة الرابعة — المغناطيسية الكهربية", section: "answers",
