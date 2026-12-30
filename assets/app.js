@@ -8,7 +8,7 @@ const qs = new URLSearchParams(location.search);
 const grade = id => S.grades.find(g => g.id === id) || { name: "" };
 const program = id => (S.programs || []).find(p => p.id === id) || { name: "" };
 const section = id => S.sections.find(s => s.id === id) || { name: "" };
-const TYPE = { pdf: "PDF", pptx: "بوربوينت", mp4: "فيديو", docx: "Word", xlsx: "Excel", zip: "ملف مضغوط" };
+const TYPE = { pdf: "PDF", pptx: "بوربوينت", mp4: "فيديو", docx: "Word", xlsx: "Excel", zip: "ملف مضغوط", png: "صورة" };
 const ext = l => l.pages ? ar(l.pages) + " صفحة" : l.slides ? ar(l.slides) + " سلايد" : l.duration ? l.duration : TYPE[l.type] || "";
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
