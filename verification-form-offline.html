@@ -170,6 +170,16 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
   .status{font-size:14px;line-height:1.7}
 }
 .auto{display:inline-block;font-size:11px;font-weight:400;color:#0d6b4f;background:#e8f5ee;border:1px solid #bfe0cd;border-radius:10px;padding:1px 7px;margin-inline-start:6px}
+.review{margin:10px 0 14px;border:1px solid #cfe3d6;background:#f6fbf8;border-radius:8px;padding:8px 10px;font-size:13px}
+.review table{width:100%;border-collapse:collapse}
+.review td{padding:3px 4px;vertical-align:top;border-bottom:1px solid #e6f0ea}
+.review td.k{width:30%;color:#0d6b4f;font-weight:700;white-space:nowrap}
+.review .miss{color:#a33;font-size:12px}
+.review .muted{color:#5b6b62;font-size:12px}
+.rv-hd{font-weight:700;color:#0d6b4f;margin-bottom:6px;font-size:13px}
+.pastebox{margin:10px 0 14px;border:1px dashed #b9c9c0;border-radius:8px;padding:8px 10px;background:#fafafa}
+.pastebox textarea{width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:6px;border:1px solid #cfd8d2;border-radius:6px;margin-bottom:6px}
+@media print{.review,.pastebox{display:none!important}}
 
 </style>
 </head>
@@ -40299,7 +40309,8 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
   var SUPPLEMENT = ['المعادلات','للمعادلات','بالمعادلات','والمعادلات','الإمكانيات','للإمكانيات','بالإمكانيات','الأجهزة','الأدوات','الأدلة','الملاحظة','السلامة',
     'الأوسلوسكوب','الأميتر','الأفوميتر','الأوم','الأمبير','الإضاءات','الأوسيلسكوب','الأوسليسكوب','الملتميتر',
     'القراءات','المقننة','المقاسة','الخطأ','النسبي','المطلق','الأفقي','الرأسي','التوالي','التوازي'];
-  var FIXMAP = { 'المعادالت': 'المعادلات', 'لإلمكانيات': 'للإمكانيات' };
+  var FIXMAP = { 'المعادالت': 'المعادلات', 'لإلمكانيات': 'للإمكانيات',
+    'األالت': 'الآلات', 'األالة': 'الآلة', 'األولي': 'الأولى', 'فنى': 'فني', 'األجهزة': 'الأجهزة' };
 
   function setLexicon(wordsStr) {
     LEX = Object.create(null); LEXFREQ = Object.create(null);
@@ -40353,9 +40364,15 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
 
   function repairWord(w) {
     if (!LEX || w.length < 3) return w;
-    if (LEX[w]) return w;                                  // كلمة معروفة كما هي
+    var known = LEXFREQ[w] || 0, r;
+    // لو الكلمة موجودة في المعجم لكن بديلها (تبديل لام/ألف) أشهر منها بمرتين، نختار البديل
+    if (known) {
+      r = bestOf(swapVariants(w), null, 0);
+      if (r.w && r.s > known * 2) return r.w;
+      return w;
+    }
     if (w.indexOf(ALEF) < 0 && !HAMZA.some(function (h) { return w.indexOf(h) >= 0; })) return w;
-    var best = null, bestScore = 0, r;
+    var best = null, bestScore = 0;
     // خطوة واحدة: تبديل اللام/الألف فقط
     r = bestOf(swapVariants(w), null, 0); best = r.w; bestScore = r.s;
     if (best) return best;
@@ -40408,7 +40425,7 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
     code:      /الكود\s*:?\s*\(?\s*([0-9]{3,7})\s*\)?/,
     codeAlt:   /كود\s*الوحدة\s*:?\s*([0-9]{3,7})/,
     level:     /المستوى\s*\(?\s*:?\s*\(?\s*([0-9]{1,2})\s*\)?/,
-    grade:     /الصف\s+(الأول|الاول|الثاني|الثالث)/,
+    grade:     /الصف\s*:?\s*(الأول|الاول|األول|ألاول|الثاني|الثانى|الثالث|الرابع)/,
     program:   /برنامج\s*\/?\s*([^\n]+?)\s*$/,
     outcome:   /مخرج\s*تعلم\s*\(\s*([0-9]{1,2})\s*\)\s*:?\s*(.*)$/,
     outcomeHd: /^مخرج\s*التعلم\s*\(?\s*([0-9]{1,2})\s*\)?$/,
@@ -40431,6 +40448,7 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
       var L = repairText(rawLines[i]);
       if (!L) continue;
       if (SKIP.test(L)) continue;                 // ترويسة/تذييل الصفحة وأرقام الصفحات
+      if (/^(فني|برنامج)\s/.test(L) && /\sوحدة\s*:/.test(L)) continue;   // تذييل متكرر في كل صفحة
       lines.push(L);
     }
     var text = lines.join('\n');
@@ -40439,18 +40457,51 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
       outcomes: [], warnings: []
     };
 
-    // عنوان الوحدة
     var m;
+    // عنوان الوحدة: نفضّل «عنوان الوحدة» (الصفحات الداخلية) على «الوحدة : (...)» أو «اسم الوحدة»
+    var gotTitle = false;
     for (i = 0; i < lines.length; i++) {
-      if (/مواصفات\s*الوحدة/.test(lines[i])) continue;
-      var um = lines[i].match(/^\s*الوحدة\s*:\s*(.+)$/) || lines[i].match(/\sالوحدة\s*:\s*(.+)$/);
-      if (um) { var cand = um[1].replace(/الكود.*$/, '').trim(); if (cand.length > 1) { res.unitName = cand; break; } }
+      var tm = lines[i].match(/^عنوان\s*الوح\s*ـ*دة\s*:\s*(.+)$/);
+      if (tm) {
+        var tc = tm[1].replace(/\s*الكود.*$/, '').trim();
+        if (tc.length > 1) { res.unitName = tc; gotTitle = true; break; }
+      }
     }
-    if (!res.unitName) {
-      // من الغلاف: السطر الذي يلي "دليل المعلم"
+    if (!gotTitle) {
+      for (i = 0; i < lines.length; i++) {
+        if (/مواصفات\s*الوحدة/.test(lines[i])) continue;
+        var um = lines[i].match(/^الوحدة\s*:\s*(.+)$/);
+        if (um) {
+          var cand = um[1].replace(/\s*الكود.*$/, '').replace(/^[\(\s]+|[\)\s]+$/g, '').trim();
+          if (cand.length > 1) { res.unitName = cand; gotTitle = true; break; }
+        }
+      }
+    }
+    if (!gotTitle) {
       var gi = -1;
-      for (i = 0; i < lines.length; i++) if (/^دليل\s*المعلم$/.test(lines[i])) { gi = i; break; }
-      if (gi >= 0 && lines[gi + 1]) res.unitName = lines[gi + 1].trim();
+      for (i = 0; i < lines.length; i++) if (/^دليل\s*المعلم/.test(lines[i])) { gi = i; break; }
+      // السطر اللي قبل «دليل المعلم» في الغلاف = عنوان الوحدة (لو مش سطر البرنامج)
+      if (gi > 0) {
+        var prev = (lines[gi - 1] || '').trim();
+        var okPrev = prev.replace(/[^\u0621-\u064A]/g, '').length > 4 &&
+          !/^برنامج|^قطاع|^وزارة|^الإدارة|^الادارة|^التعليم|^دليل|^وحدة\s*:|^الصف|المستوى|المركزية|الفنى|الفني/.test(prev) &&
+          !/:\s*$/.test(prev);
+        if (okPrev) {
+          res.unitName = prev; gotTitle = true;
+        }
+      }
+      if (!gotTitle && gi >= 0 && lines[gi + 1]) res.unitName = lines[gi + 1].trim();
+    }
+
+    // تنضيف عنوان الوحدة
+    if (res.unitName) {
+      res.unitName = res.unitName.replace(/^\s*وحدة\s*:?\s*/, '').replace(/\s*[:：]\s*$/, '').trim();
+      if (res.unitName.replace(/[^\u0621-\u064A]/g, '').length < 3) {
+        // «وحدة:» لوحدها → خُد السطر اللي بعدها
+        for (i = 0; i < lines.length; i++) {
+          if (/^وحدة\s*:?\s*$/.test(lines[i]) && lines[i + 1]) { res.unitName = lines[i + 1].trim(); break; }
+        }
+      }
     }
 
     m = text.match(RE.code) || text.match(RE.codeAlt);
@@ -40461,23 +40512,31 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
 
     m = text.match(RE.grade);
     if (m) res.grade = m[1];
-    else {
-      m = text.match(/المستوى\s*الثالث|المستوى\s*الثاني|المستوى\s*الأول/);
-      if (m) res.warnings.push('الصف غير مذكور صراحةً؛ المستوى مأخوذ من الغلاف');
-    }
 
-    m = text.match(/برنامج\s*\/\s*([^\n]+)/) || text.match(/برنامج\s*:\s*([^\n]+)/);
-    if (m) res.program = m[1].replace(/\s*وحدة\s*:.*$/, '').trim();
+    // البرنامج: «فني: ...» في الغلاف (لو مفيش سطر «برنامج»)
+    if (!res.program) {
+      for (i = 0; i < Math.min(20, lines.length); i++) {
+        var pm = lines[i].match(/^(فني|فنى)\s*[:\/]?\s+([^\n]{3,50})$/);
+        if (pm) { res.program = ('فني ' + pm[2]).replace(/\s+/g, ' ').trim(); break; }
+      }
+    }
+    // البرنامج: «برنامج : فني ...» أو «برنامج فني ...» (مع تجاهل السطور التمهيدية)
+    for (i = 0; i < lines.length; i++) {
+      if (!/^برنامج\s*[:\/]?\s*\S/.test(lines[i])) continue;
+      if (/يمكن|مقرر|أخرى|اخرى|\(برامج|جزء|جزءا/.test(lines[i])) continue;
+      var prog = lines[i].replace(/^برنامج\s*[:\/]?\s*/, '').replace(/\s*وحدة\s*:.*$/, '').replace(/\s*المستوى.*$/, '').trim();
+      if (prog.length > 2 && prog.length < 60) { res.program = prog; break; }
+    }
 
     // ملخص الوحدة
-    var s = -1, e = -1;
+    var sIdx = -1, eIdx = -1;
     for (i = 0; i < lines.length; i++) {
-      if (s < 0 && RE.summaryHd.test(lines[i])) s = i;
-      else if (s >= 0 && RE.outcomesHd.test(lines[i])) { e = i; break; }
+      if (sIdx < 0 && RE.summaryHd.test(lines[i])) sIdx = i;
+      else if (sIdx >= 0 && RE.outcomesHd.test(lines[i])) { eIdx = i; break; }
     }
-    if (s >= 0) {
+    if (sIdx >= 0) {
       var sum = [];
-      for (i = s + 1; i < (e < 0 ? Math.min(s + 8, lines.length) : e); i++) {
+      for (i = sIdx + 1; i < (eIdx < 0 ? Math.min(sIdx + 8, lines.length) : eIdx); i++) {
         var l = lines[i];
         if (/^(-{3,}|\(|\))$/.test(l)) continue;
         sum.push(l);
@@ -40485,61 +40544,116 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
       res.summary = sum.join(' ').trim();
     }
 
-    // مخرجات التعلم (من صفحة المواصفات)
     var seen = {};
+
+    // (أ) قائمة المخرجات من قسم «مخرجات التعلم» — أشكال «-1» و«1-» و«1.»
+    var oi = -1;
     for (i = 0; i < lines.length; i++) {
-      var mm = lines[i].match(RE.outcome);
-      if (mm && mm[2] && mm[2].replace(/[^\u0621-\u064A]/g, '').length > 2) {
-        var n = parseInt(mm[1], 10);
-        if (!seen[n]) { seen[n] = 1; res.outcomes.push({ no: n, text: mm[2].replace(/^[\.\-:\s]+/, '').trim(), criteria: [], tools: { P: false, O: false, Q: false } }); }
+      if (/^مخرجات\s*التعلم\s*:?\s*$/.test(lines[i])) { oi = i; break; }
+    }
+    if (oi >= 0) {
+      for (i = oi + 1; i < Math.min(oi + 30, lines.length); i++) {
+        var L2 = lines[i];
+        if (/^المتطلبات\s*السابقة|^الساعات\s*المعتمدة|^ملاحظة|^هذه\s*الوحدة/.test(L2)) break;
+        if (/^يكون\s*الطالب|قادر\s*ا?\s*على/.test(L2)) continue;
+        var bm = L2.match(/^[-–•\s]*\(?\s*([0-9]{1,2})\s*[-–\.\)]\s*(.+)$/);
+        if (bm) {
+          var bt = bm[2].replace(/^[\.\-:\s]+/, '').replace(/\s*[\.\u06D4]\s*$/, '').trim();
+          if (bt.replace(/[^\u0621-\u064A]/g, '').length > 2) {
+            var bn = parseInt(bm[1], 10);
+            if (!seen[bn]) { seen[bn] = 1; res.outcomes.push({ no: bn, text: bt, criteria: [], tools: { P: false, O: false, Q: false } }); }
+          }
+        }
       }
     }
 
-    // أقسام المخرج التفصيلية: معايير الأداء + الأدلة
+    // (ب) أقسام المخرج التفصيلية: «مخرج تعلم N» أو «مخرج التعلم (N)»
+    var RE_OUT_HDR = /^مخرج\s*(?:ال)?تعلم\s*(?:رقم\s*)?[\(:]*\s*([0-9]{1,2})\s*[\):.\-]*\s*(.*)$/;
     var sections = [];
     for (i = 0; i < lines.length; i++) {
-      var h = lines[i].match(RE.outcomeHd);
-      if (h) sections.push({ no: parseInt(h[1], 10), start: i });
+      var hm = lines[i].match(RE_OUT_HDR);
+      if (!hm) {
+        // طبقة نص مشوّهة: «مخرج ت لم 1» / «مخرج ال لم 2»
+        var fz = lines[i].match(/^مخرج\s+\S{1,6}\s+\S{1,6}\s*\(?\s*([0-9]{1,2})\s*\)?\s*$/);
+        if (fz) hm = ['', fz[1], ''];
+      }
+      if (!hm) continue;
+      var htxt = (hm[2] || '').trim();
+      if (!htxt) {
+        for (var nx = i + 1; nx < Math.min(i + 4, lines.length); nx++) {
+          var cand2 = lines[nx];
+          if (!cand2) continue;
+          if (/^معايير|^أدلة|^مصادر|^إرشادات|^مرفق/.test(cand2)) break;
+          if (/^[0-9]/.test(cand2)) break;
+          htxt = cand2.trim(); break;
+        }
+      }
+      sections.push({ no: parseInt(hm[1], 10), start: i, text: htxt, inline: !!(hm[2] || '').trim() });
     }
-    var STOPS = /^(أدلة\s*التعلم\s*الخاصة|مصادر\s*التعلم|إرشادات|المرفقات|مرفق\s*رقم|مرفق\s*\()/;
-    for (i = 0; i < sections.length; i++) {
-      var end = (i + 1 < sections.length) ? sections[i + 1].start : lines.length;
-      for (var z = sections[i].start + 1; z < end; z++) { if (STOPS.test(lines[z])) { end = z; break; } }
-      sections[i].end = end;
+    // لو فيه أكتر من عنوان لنفس المخرج: نفضّل العنوان المستقل (من غير نص في نفس السطر)
+    // تقييم كل عنوان: هل بعده معايير أداء أو سطور مرقّمة قريبة؟
+    function hasCritSoon(sec) {
+      var lim = Math.min(sec.start + 7, lines.length);
+      for (var z = sec.start + 1; z < lim; z++) {
+        if (RE.critHd.test(lines[z])) return true;
+        if (/^\(?\s*[0-9]{1,2}\s*[\-\.]\s*[0-9]{1,2}/.test(lines[z])) return true;
+      }
+      return false;
     }
+    var byNo = {};
     for (i = 0; i < sections.length; i++) {
-      var sec = sections[i], crit = [], cur = null, inCrit = false, toolText = '';
-      for (var j = sec.start + 1; j < sec.end; j++) {
+      var sn = sections[i].no;
+      sections[i].good = hasCritSoon(sections[i]);
+      if (!byNo[sn]) { byNo[sn] = sections[i]; continue; }
+      var cur0 = byNo[sn];
+      if (!cur0.good && sections[i].good) byNo[sn] = sections[i];
+      else if (cur0.good === sections[i].good && cur0.inline && !sections[i].inline) byNo[sn] = sections[i];
+    }
+    var sections2 = [];
+    for (var kk in byNo) sections2.push(byNo[kk]);
+    sections2.sort(function (a, b) { return a.start - b.start; });
+    sections = sections2;
+
+    for (i = 0; i < sections.length; i++) {
+      var sec = sections[i];
+      var endAll = (i + 1 < sections.length) ? sections[i + 1].start : lines.length;
+      var crit = [], cur = null, inCrit = false;
+      // نهاية منطقة المعايير = أول علامة أدلة/مصادر/إرشادات بعد بداية القسم
+      var critEnd = endAll;
+      for (var q0 = sec.start + 1; q0 < endAll; q0++) {
+        if (/^(أدلة\s*التعلم|مصادر\s*التعلم|إرشادات|المرفقات|مرفق\s*\()/.test(lines[q0])) { critEnd = q0; break; }
+      }
+      for (var j = sec.start + 1; j < critEnd; j++) {
         var ln = lines[j];
         if (RE.critHd.test(ln)) { inCrit = true; continue; }
-        if (/^أدلة\s*التعلم\s*الخاصة|^مصادر\s*التعلم/.test(ln)) { inCrit = false; }
-        if (RE.toolsHd.test(ln)) { inCrit = false; }
-        if (/^(مخرج|الوحدة|مصادر|إرشادات|المرفقات)/.test(ln)) { inCrit = false; }
-        if (inCrit) {
-          var cm = ln.match(RE.crit) || ln.match(RE.critLoose);
-          if (cm && cm.length >= 3) {
-            var ctext = (cm[3] !== undefined ? cm[3] : cm[2]).replace(/^[\.\-:\s]+/, '').replace(/\s*[\.\u06D4]\s*$/, '').trim();
-            cur = { no: crit.length + 1, text: ctext };
-            if (cur.text) crit.push(cur); else cur = null;
-          } else if (cur && ln.length > 2) {
-            cur.text = (cur.text + ' ' + ln).replace(/\s+/g, ' ').trim();
-          }
+        if (/دليل\s*(تساؤل|اداء|أداء|منتج)|بطاقة\s*(ملاحظة|مراجعة)|اختبار\s*تحريري/.test(ln)) { inCrit = false; continue; }
+        var cm = ln.match(RE.crit) || (inCrit ? null : ln.match(/^\(?\s*([0-9]{1,2})\s*[\-\.]\s*([0-9]{1,2})\s*[\-\.]?\s*(.+)$/));
+        if (cm && cm[3] && cm[3].replace(/[^\u0621-\u064A]/g, '').length > 2) {
+          cur = { no: crit.length + 1, text: cm[3].replace(/^[\.\-:\s]+/, '').replace(/\s*[\.\u06D4]\s*$/, '').trim() };
+          crit.push(cur); inCrit = true; continue;
         }
-        toolText += ' ' + ln;
+        if (inCrit && cur && ln.length > 2 && !/^[0-9\s\-\.\(\)]+$/.test(ln) && !/^مخرج/.test(ln)) {
+          cur.text = (cur.text + ' ' + ln).replace(/\s+/g, ' ').trim();
+        }
       }
-      // الأدلة المطلوبة تظهر عادة بعد نهاية القسم (قبل المخرج التالي)
-      var tail = lines.slice(sec.start + 1, sec.end).join(' ');
-      var all = toolText + ' ' + tail;
+      // منطقة الأدلة: من نهاية المعايير لحد المخرج التالي أو أول قسم مصادر/إرشادات/الوحدة ككل
+      var evEnd = endAll;
+      for (var q1 = sec.start + 1; q1 < endAll; q1++) {
+        if (/^(إرشادات\s*بشأن|مصادر\s*التعلم|أدلة\s*التعلم\s*الخاصة\s*بالوحدة|الوحدة\s*ككل)/.test(lines[q1])) { evEnd = q1; break; }
+      }
+      var win = lines.slice(sec.start + 1, evEnd).join(' ');
       var tools = { P: false, O: false, Q: false };
-      if (/دليل\s*منتج|قائمة\s*مراجعة/.test(all)) tools.P = true;
-      if (/دليل\s*(أداء|اداء)|بطاقة\s*ملاحظة/.test(all)) tools.O = true;
-      if (/دليل\s*تساؤل|اختبار\s*تحريري/.test(all)) tools.Q = true;
+      if (/دليل\s*منتج|قائمة\s*مراجعة/.test(win)) tools.P = true;
+      if (/دليل\s*(أداء|اداء)|بطاقة\s*ملاحظة/.test(win)) tools.O = true;
+      if (/دليل\s*تساؤل|اختبار\s*تحريري/.test(win)) tools.Q = true;
       var target = null;
       for (var k = 0; k < res.outcomes.length; k++) if (res.outcomes[k].no === sec.no) target = res.outcomes[k];
-      if (!target) { target = { no: sec.no, text: '', criteria: [], tools: tools }; res.outcomes.push(target); }
+      if (!target) { target = { no: sec.no, text: sec.text || '', criteria: [], tools: tools }; res.outcomes.push(target); seen[sec.no] = 1; }
+      if (sec.text && (!target.text || target.text.length < sec.text.length)) target.text = sec.text;
       if (crit.length) target.criteria = crit;
       target.tools = tools;
     }
+
     // أسماء الإعداد (صفحة الغلاف) — تُعرض كمقترح فقط
     var araw = '', ai = -1;
     for (i = 0; i < lines.length; i++) { if (/^[اإ]?عداد\s*:?$/.test(lines[i])) { ai = i; break; } }
@@ -40568,6 +40682,7 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
           buf.push(lines[uj]);
         }
         var utxt = buf.join(' ').replace(/^[▪•\-\s]+/, '').replace(/\s+/g, ' ').trim();
+        if (utxt && !/دليل\s*(تساؤل|اداء|أداء|منتج)|اختبار\s*تحريري|بطاقة\s*(ملاحظة|مراجعة)/.test(utxt)) utxt = '';
         if (utxt) {
           res.unitOutcome = { text: utxt, tools: { P: /دليل\s*منتج/.test(utxt), O: /دليل\s*(أداء|اداء)/.test(utxt), Q: /تساؤل|تحرير/.test(utxt) } };
         }
@@ -40793,7 +40908,8 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
     if (!r.summary) missing.push('ملخص الوحدة');
     if (!M.outcomes.length) missing.push('مخرجات التعلم');
     if (!nCrit) missing.push('معايير الأداء');
-    var html = '<span class="ok">تم استخراج البيانات من ' + pages + ' صفحة.</span> ' +
+    var head = pages ? 'تم استخراج البيانات من ' + pages + ' صفحة.' : 'تم تحليل النص الملصوق.';
+    var html = '<span class="ok">' + head + '</span> ' +
       'الحقول الأساسية: ' + filled + '/6 · المخرجات: ' + M.outcomes.length +
       ' · معايير الأداء: ' + nCrit + ' · أدلة التقييم (Q للوحدة): ' + (r.unitTools && r.unitTools.Q ? 'نعم' : 'لا');
     if (missing.length) html += '<br><span class="warn">حقول لم تُوجد في الدليل (اتركها فارغة أو اكتبها يدويًا): ' + esc(missing.join('، ')) + '</span>';
@@ -40829,8 +40945,41 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
     o[ks[ks.length - 1]] = v;
   }
 
+  function toolsTxt(o) {
+    return ['P', 'O', 'Q'].filter(function (t) { return o.tools && o.tools[t]; }).join(' / ') || '—';
+  }
+
+  function reviewCard() {
+    if (!M.__auto || !Object.keys(M.__auto).length) return '';
+    var rows = [['عنوان الوحدة', M.unitTitle], ['الكود', M.code], ['المستوى', M.level],
+      ['الصف', M.grade], ['البرنامج', M.program]];
+    var h = '<div class="review noprint"><div class="rv-hd">اللي قرأته من الملف <span class="muted">— راجعه وصلّح أي غلط تحت</span></div><table>';
+    rows.forEach(function (r) {
+      h += '<tr><td class="k">' + esc(r[0]) + '</td><td>' + (r[1] ? esc(r[1]) : '<span class="miss">فاضي</span>') + '</td></tr>';
+    });
+    var nCrit = M.outcomes.reduce(function (a, o) { return a + (o.criteria ? o.criteria.length : 0); }, 0);
+    h += '<tr><td class="k">المخرجات</td><td>' + ar(M.outcomes.length) + ' مخرج · ' + ar(nCrit) + ' معيار</td></tr>';
+    M.outcomes.forEach(function (o) {
+      h += '<tr><td class="k">مخرج ' + ar(o.no) + '</td><td>' + esc(o.text) +
+        ' <span class="muted">(' + ar((o.criteria || []).length) + ' معيار · أدوات: ' + esc(toolsTxt(o)) + ')</span></td></tr>';
+    });
+    if (M.unitOutcome && M.unitOutcome.enabled) {
+      h += '<tr><td class="k">مخرج الوحدة</td><td>' + esc((M.unitOutcome.text || '').slice(0, 120)) +
+        ' <span class="muted">(أدوات: ' + esc(toolsTxt(M.unitOutcome)) + ')</span></td></tr>';
+    }
+    return h + '</table></div>';
+  }
+
+  function pasteBox() {
+    return '<div class="pastebox noprint">' +
+      '<div class="rv-hd">الملف مش فيه نص (سكانر/صورة)؟ الصق نص صفحات الدليل هنا</div>' +
+      '<textarea id="pasteText" rows="4" placeholder="الصق نص الصفحات كما هو… الأداة هتحلّله بنفس المحلل"></textarea>' +
+      '<button class="btn ghost small" data-act="parse-paste">حلّل النص واستخرج البيانات</button></div>';
+  }
+
   function renderEditor() {
     var h = '';
+    h += pasteBox();
     h += '<h2>١) البيانات العامة</h2><div class="grid">' +
       field('العام الدراسي', 'year') + field('المحافظة', 'gov', { ph: 'مثال: الإسماعيلية' }) +
       field('الإدارة التعليمية', 'admin', { ph: 'اكتبها — مش موجودة في الدليل' }) +
@@ -40839,6 +40988,7 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
       field('المستوى الدراسي', 'stage') + field('نوعية المدرسة', 'schoolType') +
       '</div>';
 
+    h += reviewCard();
     h += '<h2 style="margin-top:16px">٢) بيانات الوحدة</h2><div class="grid">' +
       field('عنوان الوحدة', 'unitTitle') + field('كود الوحدة', 'code') +
       field('المستوى', 'level') + field('الصف', 'grade') + field('البرنامج', 'program') +
@@ -41243,6 +41393,16 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
       if (hp >= 0) M.pageHidden.splice(hp, 1); else M.pageHidden.push(b.dataset.k);
     }
     if (act === 'pg-reset') { M.pageOrder = []; M.pageHidden = []; }
+    if (act === 'parse-paste') {
+      var pt = document.getElementById('pasteText');
+      var raw = pt ? pt.value : '';
+      if (!raw || raw.replace(/\s/g, '').length < 20) { setStatus('<span class="warn">الصق نص أكبر من كده الأول.</span>'); return; }
+      var ls = raw.split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+      var rr = window.VFExtract.extractFields(ls);
+      applyExtraction(rr, 0);
+      renderEditor(); renderPreview();
+      return;
+    }
     if (act === 'clear-sugg') { M.assessors.forEach(function (a) { if (a.suggested) { a.name = ''; a.suggested = false; } }); }
     renderEditor(); renderPreview();
   });
