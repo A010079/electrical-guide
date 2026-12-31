@@ -144,6 +144,13 @@ td.rej{background:#fce5cd}
 .checks .ln{height:9px}
 .checks td.act{padding:2px}
 .note3{margin-top:4px}
+.pagelist{margin:8px 0 10px;border:1px solid #e2d9c4;border-radius:8px;overflow:hidden;background:#fff}
+.pagerow{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid #f0eade;font-size:13px}
+.pagerow:last-child{border-bottom:0}
+.pagerow.off{opacity:.45}
+.pagerow .pn{width:22px;text-align:center;font-weight:700;color:#8a6d3b}
+.pagerow .pl{flex:1;text-align:right}
+@media print{.pagelist,.pagerow{display:none!important}}
 
 </style>
 </head>
@@ -40578,6 +40585,7 @@ td.rej{background:#fce5cd}
       during: DURING.map(function (t) { return { text: t, yes: false, no: false, act: '' }; }),
       after: AFTER.map(function (t) { return { text: t, yes: false, no: false, act: '' }; }),
       students: 10,
+      pageOrder: [], pageHidden: [],
       unitOutcome: { enabled: false, no: 0, text: '', tools: { P: false, O: false, Q: false }, criteria: [], pos: 'last' }
     };
   }
@@ -40755,7 +40763,20 @@ td.rej{background:#fce5cd}
     });
     h += '<button class="btn ghost small" data-act="add-ucrit">+ إضافة معيار</button></div>';
 
-    h += '<h2 style="margin-top:16px">٤) المقيمون ونتائج التقييم</h2><div class="grid">';
+    var defsAll = samplePageDefs(true);
+    h += '<h2 style="margin-top:16px">٤) صفحات الاستمارة قبل الطباعة</h2>' +
+      '<p class="hint">صفحة «سجل أخذ العينة» لكل مخرج، وصفحة لمخرج الوحدة ككل، وصفحة مستقلة لدليل التساؤل Q لو المخرج عليه أكتر من أداة. رتّب الصفحات أو اخفِ اللي مش عايزها.</p><div class="pagelist">';
+    defsAll.forEach(function (d, di) {
+      var hid = (M.pageHidden || []).indexOf(d.key) >= 0;
+      h += '<div class="pagerow' + (hid ? ' off' : '') + '"><span class="pn">' + ar(di + 1) + '</span>' +
+        '<span class="pl">' + esc(d.label) + '</span>' +
+        '<button class="btn ghost small" data-act="pg-up" data-k="' + d.key + '" title="لأعلى">&#9650;</button>' +
+        '<button class="btn ghost small" data-act="pg-down" data-k="' + d.key + '" title="لأسفل">&#9660;</button>' +
+        '<button class="btn ghost small" data-act="pg-toggle" data-k="' + d.key + '">' + (hid ? 'إظهار' : 'إخفاء') + '</button></div>';
+    });
+    h += '</div><button class="btn ghost small" data-act="pg-reset">إرجاع الترتيب الافتراضي</button>';
+
+    h += '<h2 style="margin-top:16px">٥) المقيمون ونتائج التقييم</h2><div class="grid">';
     M.assessors.forEach(function (a, i) {
       var lbl = 'مقيم ' + (i + 1) + ' — الاسم' + (a.suggested ? '  ⚠ مقترح من صفحة الإعداد — راجعه أو امسحه' : '');
       h += field(lbl, 'assessors.' + i + '.name') + field('الصفة', 'assessors.' + i + '.role');
@@ -40934,7 +40955,8 @@ td.rej{background:#fce5cd}
     return h;
   }
 
-  function pageSample(o) {
+  function pageSample(o, tools) {
+    tools = tools || o.tools || {};
     var h = header();
     h += '<div class="band">ســجل أخــذ العينة</div>';
     h += '<table class="off"><tr><td class="lbl" style="width:11%;text-align:right">اسم الوحدة:</td>' +
@@ -40958,9 +40980,9 @@ td.rej{background:#fce5cd}
     h += '</table>';
 
     h += '<table class="off"><tr><td class="lbl" style="width:11%;text-align:right">أدوات التقييم</td>' +
-      '<td>اختبار تحريرى تساؤل : Q ' + chk(o.tools.Q) + '</td>' +
-      '<td>بطاقة ملاحظة أداء : O ' + chk(o.tools.O) + '</td>' +
-      '<td>بطاقة فحص منتج : P ' + chk(o.tools.P) + '</td></tr>';
+      '<td>اختبار تحريرى تساؤل : Q ' + chk(tools.Q) + '</td>' +
+      '<td>بطاقة ملاحظة أداء : O ' + chk(tools.O) + '</td>' +
+      '<td>بطاقة فحص منتج : P ' + chk(tools.P) + '</td></tr>';
     h += '<tr><td class="lbl"></td><td>عدد الطالب المتقدمين للتقييم ( )</td>' +
       '<td>عدد الطلاب الذين اجتازوا (المخرج: )</td><td>عدد الطلاب الذين لم يجتازوا (المخرج: )</td>' +
       '<td>عدد طلاب العينة ( )</td><td style="width:16%">نسبة العينة ( ' + esc(M.results.samplePct || '5') + ' %)</td></tr></table>';
@@ -41003,11 +41025,32 @@ td.rej{background:#fce5cd}
     return list;
   }
 
+  function samplePageDefs(includeHidden) {
+    var list = allOutcomes(), defs = [];
+    list.forEach(function (o) {
+      var hasQ = !!o.tools.Q, other = !!(o.tools.P || o.tools.O);
+      var base = 'o' + (o.unit ? 'u' : '') + o.no;
+      defs.push({ key: base, kind: o.unit ? 'unit' : 'outcome', o: o,
+        tools: { P: !!o.tools.P, O: !!o.tools.O, Q: hasQ && !other },
+        label: (o.unit ? 'مخرج الوحدة ككل' : 'مخرج التعلم ' + ar(o.no)) });
+      if (hasQ && other) defs.push({ key: 'q' + (o.unit ? 'u' : '') + o.no, kind: 'q', o: o,
+        tools: { P: false, O: false, Q: true },
+        label: 'دليل التساؤل Q — ' + (o.unit ? 'مخرج الوحدة ككل' : 'مخرج التعلم ' + ar(o.no)) });
+    });
+    var ord = M.pageOrder || [], seen = {}, out = [];
+    ord.forEach(function (k) {
+      for (var i = 0; i < defs.length; i++) if (defs[i].key === k && !seen[k]) { seen[k] = 1; out.push(defs[i]); }
+    });
+    defs.forEach(function (d) { if (!seen[d.key]) out.push(d); });
+    if (!includeHidden) out = out.filter(function (d) { return (M.pageHidden || []).indexOf(d.key) < 0; });
+    return out;
+  }
+
   function renderPreview() {
     var pages = [pageGeneral(), pageMeeting(), pageChecks()];
-    var outs = allOutcomes();
-    if (!outs.length) outs = [{ no: 1, text: '', criteria: [], tools: { P: false, O: false, Q: false } }];
-    outs.forEach(function (o) { pages.push(pageSample(o)); });
+    var defs = samplePageDefs();
+    if (!defs.length) { var outs = allOutcomes(); if (!outs.length) outs = [{ no: 1, text: '', criteria: [], tools: {} }]; defs = [{ o: outs[0], tools: outs[0].tools }]; }
+    defs.forEach(function (d) { pages.push(pageSample(d.o, d.tools)); });
     $('#preview').innerHTML = pages.map(function (p, i) {
       return '<div class="sheet">' + p + pageno(i + 1) + '</div>';
     }).join('');
@@ -41028,6 +41071,7 @@ td.rej{background:#fce5cd}
       if (lb) lb.textContent = 'مقيم ' + (ai2 + 1) + ' — الاسم';
     }
     setPath(path, val);
+    if (path.indexOf('.tools.') >= 0 || path.indexOf('unitOutcome.') === 0) { renderEditor(); renderPreview(); return; }
     renderPreview();
   });
 
@@ -41041,6 +41085,21 @@ td.rej{background:#fce5cd}
     if (act === 'del-crit') M.outcomes[i].criteria.splice(j, 1);
     if (act === 'add-ucrit') { M.unitOutcome.criteria = M.unitOutcome.criteria || []; M.unitOutcome.criteria.push({ no: M.unitOutcome.criteria.length + 1, text: '' }); }
     if (act === 'del-ucrit') { M.unitOutcome.criteria.splice(j, 1); }
+    if (act === 'pg-up' || act === 'pg-down') {
+      var keys = samplePageDefs(true).map(function (d) { return d.key; });
+      var pos = keys.indexOf(b.dataset.k);
+      var to = act === 'pg-up' ? pos - 1 : pos + 1;
+      if (pos >= 0 && to >= 0 && to < keys.length) {
+        var tmp = keys[pos]; keys[pos] = keys[to]; keys[to] = tmp;
+        M.pageOrder = keys;
+      }
+    }
+    if (act === 'pg-toggle') {
+      M.pageHidden = M.pageHidden || [];
+      var hp = M.pageHidden.indexOf(b.dataset.k);
+      if (hp >= 0) M.pageHidden.splice(hp, 1); else M.pageHidden.push(b.dataset.k);
+    }
+    if (act === 'pg-reset') { M.pageOrder = []; M.pageHidden = []; }
     if (act === 'clear-sugg') { M.assessors.forEach(function (a) { if (a.suggested) { a.name = ''; a.suggested = false; } }); }
     renderEditor(); renderPreview();
   });
