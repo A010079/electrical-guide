@@ -40509,6 +40509,10 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
 
     m = text.match(RE.level);
     if (m) res.level = m[1];
+    if (!res.level) {
+      var lv = text.match(/المستوى\s*(الأول|الاول|األول|الثاني|الثانى|الثالث)/);
+      if (lv) res.level = /الأول|الاول|األول/.test(lv[1]) ? '1' : (/الثاني|الثانى/.test(lv[1]) ? '2' : '3');
+    }
 
     m = text.match(RE.grade);
     if (m) res.grade = m[1];
