@@ -181,6 +181,11 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
 .pastebox textarea{width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:6px;border:1px solid #cfd8d2;border-radius:6px;margin-bottom:6px}
 @media print{.review,.pastebox{display:none!important}}
 
+.pgno{display:flex;flex-direction:column;align-items:center;gap:2px}
+.pgfoot{font-size:9pt;color:#666;letter-spacing:0}
+.site-foot{max-width:1180px;margin:8px auto 18px;padding:10px 12px 2px;text-align:center;color:#0d6b4f;font-size:13px;font-weight:600;border-top:1px solid #e2d9c4}
+@media print{.site-foot{display:none!important}.pgfoot{font-size:9pt;color:#555}}
+
 </style>
 </head>
 <body>
@@ -198,6 +203,7 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
   <div class="editor noprint" id="editor"></div>
   <div class="preview" id="preview"></div>
 </div>
+<footer class="site-foot noprint">اعداد مهندس علاء فريد 01009209003</footer>
 <script type="text/plain" id="pdfjs-src"></script>
 <script type="text/plain" id="worker-src"></script>
 <script type="text/plain" id="lexicon">في
@@ -33465,7 +33471,10 @@ label.filelabel.busy{opacity:.65;pointer-events:none}
       '<div>الإدارة المركزية لمدارس التعليم الفنى</div></div>' +
       '<img class="logo" src="' + LOGO_SRC + '" alt=""></div>';
   }
-  function pageno(i) { return '<div class="pgno">' + ar(i) + '</div>'; }
+  var FOOTER = 'اعداد مهندس علاء فريد 01009209003';
+  function pageno(i) {
+    return '<div class="pgno"><span class="pgfoot">' + FOOTER + '</span>' + ar(i) + '</div>';
+  }
   function dots(w) { return '<span class="dots" style="min-width:' + (w || 80) + 'px">&nbsp;</span>'; }
   function val(x, w) { return x ? esc(x) : dots(w); }
   function vl(x, w) { return x ? '<span dir="ltr" style="unicode-bidi:embed">' + esc(x) + '</span>' : dots(w); }
