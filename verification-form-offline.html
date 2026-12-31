@@ -161,6 +161,15 @@ html,body{max-width:100%;overflow-x:hidden}
   .preview{transform-origin:top right}
 }
 @media print{.preview{zoom:1!important;transform:none!important}}
+.progwrap{height:8px;border-radius:6px;background:#e7efe9;overflow:hidden;margin:2px 0 8px}
+.progbar{height:100%;background:#0d6b4f;transition:width .2s ease}
+.status .muted{color:#5b6b62;font-size:13px}
+label.filelabel.busy{opacity:.65;pointer-events:none}
+@media (max-width:900px){
+  .progwrap{height:10px}
+  .status{font-size:14px;line-height:1.7}
+}
+.auto{display:inline-block;font-size:11px;font-weight:400;color:#0d6b4f;background:#e8f5ee;border:1px solid #bfe0cd;border-radius:10px;padding:1px 7px;margin-inline-start:6px}
 
 </style>
 </head>
@@ -40676,6 +40685,20 @@ html,body{max-width:100%;overflow-x:hidden}
 
   function setStatus(html) { $('#status').innerHTML = html; }
 
+  function setProgress(done, total, label) {
+    var pct = total ? Math.max(4, Math.min(100, Math.round(done / total * 100))) : 8;
+    setStatus('<div class="progwrap"><div class="progbar" style="width:' + pct + '%"></div></div>' +
+      '<span class="ok">' + esc(label || 'جارٍ قراءة الملف…') + '</span>' +
+      (total ? ' <span class="muted">صفحة ' + done + ' من ' + total + '</span>' : ''));
+  }
+
+  function scrollToStatus() {
+    try {
+      var st = $('#status');
+      if (st && st.scrollIntoView) st.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (e) {}
+  }
+
   function extractFromPdf(file) {
     ensurePdfjs().then(function () { parsePdf(file); }).catch(function (e) {
       setStatus('<span class="warn">تعذّر تحميل محرك قراءة PDF: ' + esc(e && e.message ? e.message : e) + '</span>');
@@ -40683,37 +40706,55 @@ html,body{max-width:100%;overflow-x:hidden}
   }
 
   function parsePdf(file) {
-    setStatus('جارٍ قراءة الملف واستخراج النص…');
+    if (!file) { setStatus('<span class="warn">لم يتم اختيار ملف.</span>'); return; }
+    if (file.name && !/\.pdf$/i.test(file.name) && file.type && file.type.indexOf('pdf') < 0) {
+      setStatus('<span class="warn">الملف المختار مش PDF («' + esc(file.name) + '»). اختار ملف دليل المعلم بصيغة PDF.</span>');
+      return;
+    }
+    setProgress(0, 0, 'جارٍ قراءة الملف «' + (file.name || '') + '»…');
+    var lab = document.querySelector('label.filelabel');
+    if (lab) { lab.classList.add('busy'); }
     var fr = new FileReader();
+    fr.onerror = function () { setStatus('<span class="warn">تعذّر فتح الملف من الجهاز. جرّب تختاره تاني.</span>'); };
     fr.onload = function () {
       var data = new Uint8Array(fr.result);
       var lib = window.pdfjsLib;
       var task = lib.getDocument({ data: data, useSystemFonts: true, isEvalSupported: false });
       task.promise.then(function (doc) {
         var all = [], p = 1;
+        setProgress(0, doc.numPages, 'جارٍ قراءة الملف…');
         function next() {
           if (p > doc.numPages) return finish();
           return doc.getPage(p).then(function (page) {
             return page.getTextContent().then(function (tc) {
               all = all.concat(window.VFExtract.itemsToLines(tc.items));
               p++;
+              setProgress(p - 1, doc.numPages, 'جارٍ قراءة الملف…');
               return next();
             });
           });
         }
         function finish() {
+          var chars = all.join(' ').length;
           var r = window.VFExtract.extractFields(all);
+          r.scanned = chars < 400;
+          r.chars = chars;
           applyExtraction(r, doc.numPages);
         }
         return next();
       }).catch(function (e) {
-        setStatus('<span class="warn">تعذّر قراءة ملف PDF: ' + esc(e && e.message ? e.message : e) + '</span>');
+        setStatus('<span class="warn">تعذّر قراءة ملف PDF: ' + esc(e && e.message ? e.message : e) + '<br>لو الملف مفتوح بكلمة سر أو تالف، جرّب نسخة تانية.</span>');
       });
     };
     fr.readAsArrayBuffer(file);
   }
 
   function applyExtraction(r, pages) {
+    var auto = {};
+    function mark(k, v) { if (v) auto[k] = 1; }
+    mark('unitTitle', r.unitName); mark('code', r.code); mark('level', r.level);
+    mark('grade', r.grade); mark('program', r.program); mark('summary', r.summary);
+    M.__auto = auto;
     M.unitTitle = r.unitName || '';
     M.code = r.code || '';
     M.level = r.level || '';
@@ -40757,20 +40798,27 @@ html,body{max-width:100%;overflow-x:hidden}
       ' · معايير الأداء: ' + nCrit + ' · أدلة التقييم (Q للوحدة): ' + (r.unitTools && r.unitTools.Q ? 'نعم' : 'لا');
     if (missing.length) html += '<br><span class="warn">حقول لم تُوجد في الدليل (اتركها فارغة أو اكتبها يدويًا): ' + esc(missing.join('، ')) + '</span>';
     if (r.warnings && r.warnings.length) html += '<ul>' + r.warnings.map(function (w) { return '<li class="warn">' + esc(w) + '</li>'; }).join('') + '</ul>';
+    if (r.scanned) html += '<br><span class="warn">الملف اتقرأ لكن النص اللي فيه قليل جدًا (' + (r.chars || 0) + ' حرف) — غالبًا الملف صورة مسح ضوئي (سكانر) مش نص. الحقول هتفضل فاضية لحد ما تكتبها، أو ابعت نسخة PDF فيها نص.</span>';
+    if (!filled && !M.outcomes.length) html += '<br><span class="warn">مفيش أي حقل اتعرّف عليه في الملف. راجع إن الملف هو «دليل المعلم» فعلًا.</span>';
+    var lab2 = document.querySelector('label.filelabel');
+    if (lab2) { lab2.classList.remove('busy'); }
     setStatus(html);
+    scrollToStatus();
   }
 
   /* ---------- محرر الحقول ---------- */
   function field(label, path, opts) {
     opts = opts || {};
     var val = getPath(path);
+    var auto = M.__auto && M.__auto[path];
     var tag = opts.area ? 'textarea' : 'input';
     var attrs = ' data-path="' + path + '"';
     if (!opts.area) attrs += ' type="text"';
     var inner = opts.area ? esc(val) : '';
     var inp = '<' + tag + attrs + (opts.area ? '' : ' value="' + esc(val) + '"') +
       (opts.ph ? ' placeholder="' + esc(opts.ph) + '"' : '') + '>' + inner + '</' + tag + '>';
-    return '<div class="fld"><label>' + esc(label) + '</label>' + inp + '</div>';
+    var badge = auto ? ' <span class="auto" data-auto="' + path + '">✓ مستخرج من الدليل</span>' : '';
+    return '<div class="fld"><label>' + esc(label) + badge + '</label>' + inp + '</div>';
   }
   function getPath(p) {
     return p.split('.').reduce(function (o, k) { return o == null ? '' : o[k]; }, M);
@@ -40785,8 +40833,9 @@ html,body{max-width:100%;overflow-x:hidden}
     var h = '';
     h += '<h2>١) البيانات العامة</h2><div class="grid">' +
       field('العام الدراسي', 'year') + field('المحافظة', 'gov', { ph: 'مثال: الإسماعيلية' }) +
-      field('الإدارة التعليمية', 'admin') + field('المدرسة', 'school') +
-      field('توصيف المدرسة', 'schoolDesc') + field('نوعية التعليم', 'eduType') +
+      field('الإدارة التعليمية', 'admin', { ph: 'اكتبها — مش موجودة في الدليل' }) +
+      field('المدرسة', 'school', { ph: 'اكتبها — مش موجودة في الدليل' }) +
+      field('توصيف المدرسة', 'schoolDesc', { ph: 'خاصة / خدمات' }) + field('نوعية التعليم', 'eduType') +
       field('المستوى الدراسي', 'stage') + field('نوعية المدرسة', 'schoolType') +
       '</div>';
 
@@ -41158,6 +41207,11 @@ html,body{max-width:100%;overflow-x:hidden}
       var fldEl = t.closest ? t.closest('.fld') : null;
       var lb = fldEl && fldEl.querySelector('label');
       if (lb) lb.textContent = 'مقيم ' + (ai2 + 1) + ' — الاسم';
+    }
+    if (M.__auto && M.__auto[path]) {
+      delete M.__auto[path];
+      var bd = document.querySelector('.auto[data-auto="' + path + '"]');
+      if (bd) bd.parentNode.removeChild(bd);
     }
     setPath(path, val);
     if (path.indexOf('.tools.') >= 0 || path.indexOf('unitOutcome.') === 0) { renderEditor(); renderPreview(); return; }
