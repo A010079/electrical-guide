@@ -40454,6 +40454,24 @@ table.f td.lbl{background:#f6f8f9; font-weight:700; width:22%}
       if (crit.length) target.criteria = crit;
       target.tools = tools;
     }
+    // أسماء الإعداد (صفحة الغلاف) — تُعرض كمقترح فقط
+    var araw = '', ai = -1;
+    for (i = 0; i < lines.length; i++) { if (/^[اإ]?عداد\s*:?$/.test(lines[i])) { ai = i; break; } }
+    if (ai >= 0) {
+      for (var aj = ai + 1; aj < Math.min(ai + 5, lines.length); aj++) {
+        if (/مراجعة|التوجيه|العام\s*الدراسي/.test(lines[aj])) break;
+        araw += ' ' + lines[aj];
+      }
+    }
+    res.authorsRaw = araw.replace(/\s+/g, ' ').trim();
+    res.authors = araw.split(/\s*أ\s*\.?\s*د?\s*\/\s*/).map(function (x) { return x.trim(); })
+      .filter(function (x) {
+        if (!x) return false;
+        var tk = x.split(/\s+/);
+        if (tk.length < 2) return false;
+        for (var q = 0; q < tk.length; q++) if (tk[q].length < 2) return false;   // أجزاء حروف مفردة = نص مشوّه
+        return true;
+      });
     // أدلة الوحدة ككل (Q)
     res.unitTools = { Q: /دليل\s*تساؤل|اختبار\s*تحريري/.test(text) };
     res.outcomes.sort(function (a, b) { return a.no - b.no; });
@@ -40506,7 +40524,7 @@ table.f td.lbl{background:#f6f8f9; font-weight:700; width:22%}
       unitTitle: '', code: '', startDate: '', endDate: '',
       summary: '',
       outcomes: [],
-      assessors: [{ name: '', role: 'مقيم أول' }, { name: '', role: 'مقيم ثاني' }, { name: '', role: 'محقق داخلى' }],
+      assessors: [{ name: '', role: 'مقيم أول', suggested: false }, { name: '', role: 'مقيم ثاني', suggested: false }, { name: '', role: 'محقق داخلى', suggested: false }],
       results: { enrolled: '', target: '', absent: '', firstSecond: '', passed: '', failed: '', sample: '', samplePct: '5' },
       before: BEFORE.map(function (t) { return { text: t, yes: false, no: false, fix: '' }; }),
       pre: PRE.map(function (t) { return { text: t, yes: false, no: false, act: '' }; }),
@@ -40568,6 +40586,12 @@ table.f td.lbl{background:#f6f8f9; font-weight:700; width:22%}
     M.grade = r.grade || '';
     M.program = r.program || '';
     M.summary = r.summary || '';
+    M.authorsRaw = r.authorsRaw || '';
+    if (r.authors && r.authors.length) {
+      for (var ai = 0; ai < M.assessors.length; ai++) {
+        if (r.authors[ai]) { M.assessors[ai].name = r.authors[ai]; M.assessors[ai].suggested = true; }
+      }
+    }
     M.outcomes = (r.outcomes || []).map(function (o) {
       return {
         no: o.no, text: o.text || '', tools: { P: !!o.tools.P, O: !!o.tools.O, Q: !!o.tools.Q },
@@ -40627,8 +40651,8 @@ table.f td.lbl{background:#f6f8f9; font-weight:700; width:22%}
     h += '<h2 style="margin-top:16px">٢) بيانات الوحدة</h2><div class="grid">' +
       field('عنوان الوحدة', 'unitTitle') + field('كود الوحدة', 'code') +
       field('المستوى', 'level') + field('الصف', 'grade') + field('البرنامج', 'program') +
-      field('بدء تدريس الوحدة', 'startDate', { ph: '13 / 9 / 2026' }) +
-      field('انتهاء تدريس الوحدة', 'endDate', { ph: '12 / 11 / 2026' }) +
+      field('بدء تدريس الوحدة', 'startDate', { ph: 'يوم / شهر / سنة' }) +
+      field('انتهاء تدريس الوحدة', 'endDate', { ph: 'يوم / شهر / سنة' }) +
       '</div><div class="grid" style="margin-top:10px">' + field('ملخص الوحدة', 'summary', { area: true }) + '</div>';
 
     h += '<h2 style="margin-top:16px">٣) مخرجات التعلم ومعايير الأداء وأدوات التقييم</h2>' +
@@ -40653,15 +40677,21 @@ table.f td.lbl{background:#f6f8f9; font-weight:700; width:22%}
 
     h += '<h2 style="margin-top:16px">٤) المقيمون ونتائج التقييم</h2><div class="grid">';
     M.assessors.forEach(function (a, i) {
-      h += field('مقيم ' + (i + 1) + ' — الاسم', 'assessors.' + i + '.name') + field('الصفة', 'assessors.' + i + '.role');
+      var lbl = 'مقيم ' + (i + 1) + ' — الاسم' + (a.suggested ? '  ⚠ مقترح من صفحة الإعداد — راجعه أو امسحه' : '');
+      h += field(lbl, 'assessors.' + i + '.name') + field('الصفة', 'assessors.' + i + '.role');
     });
-    h += field('عدد الطلاب المقيدين بالبرنامج', 'results.enrolled') +
-      field('المستهدفين للتقييم', 'results.target') +
-      field('المتغيبين كليًا بالوحدة', 'results.absent') +
-      field('لهم حق الفرصة الأولى والثانية', 'results.firstSecond') +
-      field('اجتازوا', 'results.passed') + field('لم يجتازوا', 'results.failed') +
-      field('عدد طالب العينة', 'results.sample') + field('نسبة العينة %', 'results.samplePct') +
-      field('عدد صفوف جدول العينة', 'students') +
+    if (M.authorsRaw) {
+      h += '<div class="fld" style="grid-column:1/-1"><label>أسماء الإعداد كما وردت في الدليل (مقترح — لا تُطبع تلقائيًا)</label>' +
+        '<div class="hint" style="margin:0">' + esc(M.authorsRaw) + '</div></div>';
+      h += '<div style="display:flex;align-items:flex-end"><button class="btn ghost small" data-act="clear-sugg">مسح الأسماء المقترحة</button></div>';
+    }
+    h += field('عدد الطلاب المقيدين بالبرنامج', 'results.enrolled', { ph: 'العدد' }) +
+      field('المستهدفين للتقييم', 'results.target', { ph: 'العدد' }) +
+      field('المتغيبين كليًا بالوحدة', 'results.absent', { ph: 'العدد' }) +
+      field('لهم حق الفرصة الأولى والثانية', 'results.firstSecond', { ph: 'العدد' }) +
+      field('اجتازوا', 'results.passed', { ph: 'العدد' }) + field('لم يجتازوا', 'results.failed', { ph: 'العدد' }) +
+      field('عدد طالب العينة', 'results.sample', { ph: 'العدد' }) + field('نسبة العينة %', 'results.samplePct', { ph: '5' }) +
+      field('عدد صفوف جدول العينة', 'students', { ph: '10' }) +
       '</div>';
 
     $('#editor').innerHTML = h;
@@ -40840,6 +40870,13 @@ table.f td.lbl{background:#f6f8f9; font-weight:700; width:22%}
     var path = t.dataset.path;
     var val = t.type === 'checkbox' ? t.checked : t.value;
     if (path === 'students' || path.indexOf('results.') === 0) val = t.value;
+    if (/^assessors\.\d+\.name$/.test(path)) {
+      var ai2 = +path.split('.')[1];
+      M.assessors[ai2].suggested = false;
+      var fldEl = t.closest ? t.closest('.fld') : null;
+      var lb = fldEl && fldEl.querySelector('label');
+      if (lb) lb.textContent = 'مقيم ' + (ai2 + 1) + ' — الاسم';
+    }
     setPath(path, val);
     renderPreview();
   });
@@ -40852,6 +40889,7 @@ table.f td.lbl{background:#f6f8f9; font-weight:700; width:22%}
     if (act === 'del-outcome') M.outcomes.splice(i, 1);
     if (act === 'add-crit') M.outcomes[i].criteria.push({ no: M.outcomes[i].criteria.length + 1, text: '' });
     if (act === 'del-crit') M.outcomes[i].criteria.splice(j, 1);
+    if (act === 'clear-sugg') { M.assessors.forEach(function (a) { if (a.suggested) { a.name = ''; a.suggested = false; } }); }
     renderEditor(); renderPreview();
   });
 
